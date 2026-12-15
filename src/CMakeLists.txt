@@ -23,6 +23,22 @@ target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC
   AMReX::amrex
   Kynema-UGF::kynema_ugf_lib)
 
+# Kynema-SGF classes register themselves with factories at startup. Nothing
+# refers to many of them by name, so the linker drops them from a static
+# library. Link the installed objects in that case. --whole-archive is not an
+# option because Kokkos' nvcc_wrapper moves linker flags away from libraries.
+get_target_property(KYNEMA_SGF_API_TYPE Kynema-SGF::kynema_sgf_api TYPE)
+if(KYNEMA_SGF_API_TYPE STREQUAL "STATIC_LIBRARY")
+  get_target_property(KYNEMA_SGF_OBJ_TYPE Kynema-SGF::kynema_sgf_obj TYPE)
+  if(KYNEMA_SGF_OBJ_TYPE STREQUAL "OBJECT_LIBRARY")
+    target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC
+      $<TARGET_OBJECTS:Kynema-SGF::kynema_sgf_obj>)
+  else()
+    message(WARNING
+      "This static Kynema-SGF does not install its objects, so Kynema-SGF cases will fail at startup. Update and reinstall Kynema-SGF.")
+  endif()
+endif()
+
 target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC $<$<BOOL:${MPI_CXX_FOUND}>:MPI::MPI_CXX>)
 target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC $<$<BOOL:${MPI_Fortran_FOUND}>:MPI::MPI_Fortran>)
 
