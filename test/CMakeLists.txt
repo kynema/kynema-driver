@@ -16,6 +16,9 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/CTestCustom.cmake ${CMAKE_BINARY_DIR}
 
 add_executable(module-picard-test test_picard.cpp)
 target_link_libraries(module-picard-test PRIVATE ${KYNEMA_DRIVER_LIB_NAME})
+if(KYNEMA_DRIVER_ENABLE_CUDA)
+  set_cuda_build_properties(module-picard-test)
+endif()
 add_test(NAME module-picard
   COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
     $<TARGET_FILE:module-picard-test> ${MPIEXEC_POSTFLAGS})
