@@ -23,14 +23,15 @@ Simulation::Simulation(MPI_Comm comm)
 
 Simulation::~Simulation() = default;
 
-void Simulation::set_additional_picard_iterations(const Module& instance, int count)
+void Simulation::set_additional_picard_iterations(
+    const Module& instance, int count)
 {
     if (m_initialized || count < 0)
-        throw std::invalid_argument("Set a nonnegative Picard count before initialization");
+        throw std::invalid_argument(
+            "Set a nonnegative Picard count before initialization");
     const auto module = std::find_if(
-        m_modules.begin(), m_modules.end(), [&](const auto& entry) {
-            return entry.instance.get() == &instance;
-        });
+        m_modules.begin(), m_modules.end(),
+        [&](const auto& entry) { return entry.instance.get() == &instance; });
     if (module == m_modules.end())
         throw std::invalid_argument("Cannot configure an unregistered module");
     module->additional_picard_iterations = count;
@@ -264,17 +265,15 @@ void Simulation::exchange_solution(bool increment_time)
 }
 
 void Simulation::run_timesteps(
-    const int nonlinear_its,
-    const int nsteps,
-    const double max_time)
+    const int nonlinear_its, const int nsteps, const double max_time)
 {
 
     if (!m_initialized) {
         throw std::runtime_error("Simulation has not been initialized");
     }
 
-    bool has_picard = std::any_of(
-        m_modules.begin(), m_modules.end(), [](const auto& module) {
+    bool has_picard =
+        std::any_of(m_modules.begin(), m_modules.end(), [](const auto& module) {
             return module.additional_picard_iterations > 0;
         });
     MPI_Allreduce(MPI_IN_PLACE, &has_picard, 1, MPI_C_BOOL, MPI_LOR, m_comm);
@@ -381,7 +380,8 @@ void Simulation::run_timesteps(
             for (auto& module : m_modules) {
                 if (module.additional_picard_iterations == 0) continue;
                 module.timed("AdditionalPicardIterations", [&] {
-                    module->additional_picard_iterations(module.additional_picard_iterations);
+                    module->additional_picard_iterations(
+                        module.additional_picard_iterations);
                 });
             }
         }

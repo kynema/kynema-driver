@@ -141,8 +141,8 @@ partition(const YAML::Node& node, const char* key, int count, int ranks)
     return sizes;
 }
 
-std::vector<int> picard_counts(
-    const YAML::Node& config, const char* key, std::size_t count)
+std::vector<int>
+picard_counts(const YAML::Node& config, const char* key, std::size_t count)
 {
     if (!config || !config[key]) return std::vector<int>(count, 0);
     const auto value = config[key];
@@ -240,22 +240,27 @@ int run(int argc, char** argv, int size, int rank)
     const auto picard = node["additional_picard_iterations"];
     if (picard && !picard.IsMap())
         throw std::runtime_error(
-            "additional_picard_iterations must be a mapping of module types, not a scalar");
+            "additional_picard_iterations must be a mapping of module types, "
+            "not a scalar");
     if (picard) {
         for (const auto& entry : picard) {
             const auto key = entry.first.as<std::string>();
-            if (key != "sgf" && key != "ugf" && key != "fmb" && key != "prescribed")
-                throw std::runtime_error("Unknown additional_picard_iterations module: " + key);
+            if (key != "sgf" && key != "ugf" && key != "fmb" &&
+                key != "prescribed")
+                throw std::runtime_error(
+                    "Unknown additional_picard_iterations module: " + key);
         }
     }
     const auto sgf_picard = picard_counts(picard, "sgf", sgf ? 1 : 0);
     const auto ugf_picard = picard_counts(picard, "ugf", ugf.size());
     const auto fmb_picard = picard_counts(picard, "fmb", fmb.size());
-    const auto prescribed_picard = picard_counts(picard, "prescribed", fmb.size());
+    const auto prescribed_picard =
+        picard_counts(picard, "prescribed", fmb.size());
     for (std::size_t i = 0; i < fmb.size(); ++i)
         if (prescribed_inputs[i].IsNull() && prescribed_picard[i] != 0)
             throw std::runtime_error(
-                "additional_picard_iterations.prescribed refers to a missing prescribed module");
+                "additional_picard_iterations.prescribed refers to a missing "
+                "prescribed module");
     const int nonlinear = node["nonlinear_iterations"]
                               ? node["nonlinear_iterations"].as<int>()
                               : 1;
@@ -355,7 +360,8 @@ int run(int argc, char** argv, int size, int rank)
                 node["sgf_node_vars"]
                     ? node["sgf_node_vars"].as<std::vector<std::string>>()
                     : std::vector<std::string>{};
-            auto& module = sim.register_module<driver::KynemaSGF>(sgf_comm, cvars, nvars);
+            auto& module =
+                sim.register_module<driver::KynemaSGF>(sgf_comm, cvars, nvars);
             sim.set_additional_picard_iterations(module, sgf_picard[0]);
         }
 #endif
@@ -378,7 +384,8 @@ int run(int argc, char** argv, int size, int rank)
                     auto& source =
                         sim.register_module_no_tioga<driver::Prescribed>(
                             fmb_comms[i], prescribed_inputs[i]);
-                    sim.set_additional_picard_iterations(source, prescribed_picard[i]);
+                    sim.set_additional_picard_iterations(
+                        source, prescribed_picard[i]);
                     sim.connect_modules(
                         target, source,
                         driver::Simulation::ExchangePhase::initialization);
