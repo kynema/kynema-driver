@@ -275,9 +275,6 @@ int run(int argc, char** argv, int size, int rank)
     const bool has_fmb = participating(fmb_comms);
     (void)has_ugf;
     (void)has_fmb;
-    // AMReX uses this stream through SGF finalization. If runtime ownership
-    // moves into SGF, move the stream with it, not into a module instance.
-    std::ofstream out;
 
     {
         driver::Simulation sim(MPI_COMM_WORLD);
@@ -299,11 +296,8 @@ int run(int argc, char** argv, int size, int rank)
         }
 #ifdef KYNEMA_DRIVER_ENABLE_SGF
         if (sgf_comm != MPI_COMM_NULL) {
-            const auto file = node["kynema_sgf_inp"].as<std::string>();
-            auto dot = file.find_last_of('.');
-            out.open(file.substr(0, dot) + ".log");
-            if (!out) throw std::runtime_error("Cannot open SGF log");
-            driver::KynemaSGFInterface::initialize(sgf_comm, file, out);
+            kynema_sgf::ModuleInterface::initialize_runtime(
+                sgf_comm, node["kynema_sgf_inp"].as<std::string>());
         }
 #endif
 #ifdef KYNEMA_DRIVER_ENABLE_UGF
@@ -400,7 +394,8 @@ int run(int argc, char** argv, int size, int rank)
         sim.delete_modules();
     }
 #ifdef KYNEMA_DRIVER_ENABLE_SGF
-    if (sgf_comm != MPI_COMM_NULL) driver::KynemaSGFInterface::finalize();
+    if (sgf_comm != MPI_COMM_NULL)
+        kynema_sgf::ModuleInterface::finalize_runtime();
 #endif
 #ifdef KYNEMA_DRIVER_ENABLE_UGF
     if (has_ugf) driver::KynemaUGFInterface::finalize();

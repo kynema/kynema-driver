@@ -16,7 +16,7 @@ if(KYNEMA_DRIVER_ENABLE_FMB)
   target_compile_definitions(${KYNEMA_DRIVER_LIB_NAME} PUBLIC KYNEMA_DRIVER_ENABLE_FMB)
 endif()
 if(KYNEMA_DRIVER_ENABLE_SGF)
-  target_sources(${KYNEMA_DRIVER_LIB_NAME} PRIVATE modules/KynemaSGF.cpp modules/KynemaSGF.h)
+  target_sources(${KYNEMA_DRIVER_LIB_NAME} PRIVATE modules/KynemaSGF.h)
   target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC Kynema-SGF::kynema_sgf_api Kynema-SGF::buildInfokynema_sgf_obj AMReX::amrex)
   target_compile_definitions(${KYNEMA_DRIVER_LIB_NAME} PUBLIC KYNEMA_DRIVER_ENABLE_SGF)
   # Kynema-SGF classes register themselves with factories at startup. Nothing
