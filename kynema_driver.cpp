@@ -1,6 +1,7 @@
 #include "src/Simulation.h"
 #include "src/MPIUtilities.h"
 #include "src/yaml-editor.h"
+#include "src/modules/Prescribed.h"
 #include <yaml-cpp/yaml.h>
 
 #ifdef KYNEMA_DRIVER_ENABLE_SGF
@@ -11,7 +12,6 @@
 #endif
 #ifdef KYNEMA_DRIVER_ENABLE_FMB
 #include "src/modules/KynemaFMB.h"
-#include "src/modules/Prescribed.h"
 #include <Kokkos_Core.hpp>
 #endif
 #ifdef KYNEMA_DRIVER_ENABLE_ROCM
@@ -20,11 +20,14 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -40,7 +43,8 @@ std::string usage(const char* name)
            "  UGF and FMB accept a filename or list; ugf_procs and fmb_procs\n"
            "  optionally specify the rank count per instance.\n"
            "  prescribed_inp accepts a file or list of force schedules, each\n"
-           "  co-located with its target_fmb instance (one-based).\n"
+           "  co-located with its target: target_fmb (one-based instance) or\n"
+           "  target_sgf (label of a CoupledLine actuator).\n"
            "  additional_picard_iterations maps module types to lists of\n"
            "  nonnegative per-instance correction counts (default zero).\n"
            "  Modules are enabled at build time with "
@@ -198,8 +202,26 @@ int run(int argc, char** argv, int size, int rank)
     const YAML::Node fmb = input_list(node, "kynema_fmb_inp");
     const YAML::Node prescribed = input_list(node, "prescribed_inp");
     std::vector<YAML::Node> prescribed_inputs(fmb.size());
+    std::vector<YAML::Node> sgf_prescribed_inputs;
+    std::set<std::string> sgf_prescribed_labels;
     for (const auto& file : prescribed) {
         const auto input = YAML::LoadFile(file.as<std::string>());
+        if (static_cast<bool>(input["target_fmb"]) ==
+            static_cast<bool>(input["target_sgf"]))
+            throw std::runtime_error(
+                "A prescribed input needs either target_fmb or target_sgf");
+        if (input["target_sgf"]) {
+            if (!sgf)
+                throw std::runtime_error(
+                    "Prescribed target_sgf requires kynema_sgf_inp");
+            if (!sgf_prescribed_labels
+                     .insert(input["target_sgf"].as<std::string>())
+                     .second)
+                throw std::runtime_error(
+                    "Only one prescribed module is allowed per SGF actuator");
+            sgf_prescribed_inputs.push_back(input);
+            continue;
+        }
         const int target = input["target_fmb"].as<int>();
         if (target < 1 || static_cast<size_t>(target) > fmb.size())
             throw std::runtime_error("Prescribed target_fmb is out of range");
@@ -363,6 +385,14 @@ int run(int argc, char** argv, int size, int rank)
             auto& module =
                 sim.register_module<driver::KynemaSGF>(sgf_comm, cvars, nvars);
             sim.set_additional_picard_iterations(module, sgf_picard[0]);
+            for (const auto& input : sgf_prescribed_inputs) {
+                using Phase = driver::Simulation::ExchangePhase;
+                auto& source = sim.register_module_no_tioga<driver::Prescribed>(
+                    sgf_comm, input);
+                sim.connect_modules(module, source, Phase::initialization);
+                sim.connect_modules(source, module, Phase::initialization);
+                sim.connect_modules(source, module, Phase::end_of_step);
+            }
         }
 #endif
 #ifdef KYNEMA_DRIVER_ENABLE_FMB
@@ -432,7 +462,9 @@ int main(int argc, char** argv)
         MPI_Finalize();
         return result;
     } catch (const std::exception& error) {
-        std::cerr << "Rank " << rank << ": " << error.what() << '\n';
+        std::cerr << "Rank " << rank << ": " << error.what() << std::endl;
+        // MPI_Abort can end the run before mpiexec forwards the message
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
         MPI_Abort(MPI_COMM_WORLD, 1);
         return 1;
     }

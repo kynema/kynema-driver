@@ -19,7 +19,13 @@ namespace driver {
 class Simulation
 {
 public:
-    enum class ExchangePhase { initialization, timestep };
+    //! When a connection delivers JSON.
+    //! - initialization: once, the first non-null initialization_data()
+    //! - timestep: outputs() after every nonlinear iteration but the last, for
+    //!   use in the next iteration
+    //! - end_of_step: outputs() once before the first timestep, then at the
+    //!   end of every timestep before finalize_time_step()
+    enum class ExchangePhase { initialization, timestep, end_of_step };
 
 private:
     struct RegisteredModule
@@ -27,10 +33,7 @@ private:
         std::unique_ptr<Module> instance;
         MPI_Comm comm;
         int additional_picard_iterations{0};
-        const Module* input_source{nullptr};
-        const Module* initialization_source{nullptr};
         PreparationStage preparation_stage{PreparationStage::pending};
-        bool initialization_data_received{false};
         Timers timers{
             {"Pre", "PreConn", "PostConn", "Register", "Update", "Post",
              "SetInputs", "PredictInputs", "ResetStates", "AdvanceStates",
@@ -53,10 +56,21 @@ private:
         }
     };
 
+    struct Connection
+    {
+        const Module* source;
+        Module* target;
+        ExchangePhase phase;
+        //! Initialization data are sent once
+        bool delivered{false};
+    };
+
     //! World communicator instance
     MPI_Comm m_comm;
     //! Active modules and their driver-side runtime data
     std::vector<RegisteredModule> m_modules;
+    //! JSON connections, served in the order they were made
+    std::vector<Connection> m_connections;
     //! Flag indicating whether a background-only CFD module is active
     bool m_has_background_only{false};
     //! Flag indicating whether a generic CFD module is active
@@ -82,6 +96,8 @@ private:
     //! Determine background-only and generic CFD module types
     void check_module_types();
     void prepare_modules();
+    //! Deliver the current outputs of every connection of this phase
+    void exchange_json(ExchangePhase phase);
     //! Determine if we should update connectivity during time integration
     void determine_overset_interval();
     //! Return True if connectivity must be updated at a given timestep
@@ -135,6 +151,7 @@ public:
     //! Delete modules
     void delete_modules()
     {
+        m_connections.clear();
         for (auto& module : m_modules) {
             module.instance.reset();
         }
@@ -145,7 +162,11 @@ public:
     void initialize();
 
     //! Connect a JSON output to a module on the same ranks, independently of
-    //! Tioga.
+    //! Tioga. A module may have several sources; it then gets one message from
+    //! each. Connections deliver in the order they are made, each reading
+    //! outputs() just before delivery, so a module that answers in
+    //! receive_inputs() sends its answer in the same exchange if its own
+    //! connection is made later.
     void connect_modules(
         const Module& source,
         const Module& target,

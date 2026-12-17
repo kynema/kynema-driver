@@ -2,9 +2,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace driver {
+
+PrescribedSource::PrescribedSource(const YAML::Node& input) : m_input(input)
+{
+    if (input["target_sgf"]) {
+        m_label = input["target_sgf"].as<std::string>();
+        if (m_label.empty())
+            throw std::runtime_error("Prescribed target_sgf is empty");
+    }
+}
 
 bool PrescribedSource::prepare()
 {
@@ -13,25 +23,82 @@ bool PrescribedSource::prepare()
     m_dt = m_initialization.at("time_step").get<double>();
     m_time = m_initialization.at("time").get<double>();
     m_step = m_initialization.at("step").get<int>();
-    m_field = m_initialization.at("field").get<std::string>();
     m_version = m_initialization.at("version").get<int>();
+    if (!std::isfinite(m_time) || m_step < 0)
+        throw std::invalid_argument("Invalid prescribed initialization data");
+    if (targets_actuator())
+        read_actuator_target();
+    else
+        read_target();
+    m_prepared = true;
+    return true;
+}
+
+void PrescribedSource::read_target()
+{
+    m_field = m_initialization.at("field").get<std::string>();
     const auto items = m_initialization.at("items").get<size_t>();
     const auto components = m_initialization.at("components").get<size_t>();
-    if (!std::isfinite(m_dt) || m_dt <= 0. || !std::isfinite(m_time) ||
-        m_step < 0 || m_field.empty() || m_field == "version" || items == 0 ||
-        components == 0)
+    if (!std::isfinite(m_dt) || m_dt <= 0. || m_field.empty() ||
+        m_field == "version" || items == 0 || components == 0)
         throw std::invalid_argument("Invalid prescribed initialization data");
+    read_loads(items, components);
+}
 
+void PrescribedSource::read_actuator_target()
+{
+    m_name += "-" + m_label;
+    if (m_version != 1 || m_initialization.at("units") != "SI" ||
+        m_initialization.at("frame") != "global")
+        throw std::invalid_argument(
+            "Prescribed does not support this actuator message format");
+    const auto& actuators = m_initialization.at("actuators");
+    const auto target =
+        std::find_if(actuators.begin(), actuators.end(), [&](const auto& item) {
+            return item.at("label") == m_label;
+        });
+    if (target == actuators.end())
+        throw std::runtime_error(
+            "Prescribed target_sgf is not a coupled actuator: " + m_label);
+
+    const auto positions = m_input["positions"];
+    if (!positions || !positions.IsSequence() ||
+        positions.size() != target->at("num_points").get<size_t>())
+        throw std::runtime_error(
+            "Prescribed positions must give one position per actuator point");
+    m_positions = positions.as<std::vector<std::array<double, 3>>>();
+    if (m_input["velocity"])
+        m_velocity = m_input["velocity"].as<std::array<double, 3>>();
+    const auto finite = [](const std::array<double, 3>& vector) {
+        return std::all_of(vector.begin(), vector.end(), [](double value) {
+            return std::isfinite(value);
+        });
+    };
+    if (!finite(m_velocity) ||
+        !std::all_of(m_positions.begin(), m_positions.end(), finite))
+        throw std::runtime_error(
+            "Prescribed positions and velocity must be finite");
+    read_loads(m_positions.size(), 3);
+
+    // The initial state, with the loads of the first step
+    m_output_time = m_time;
+    set_values(m_step + 1);
+}
+
+void PrescribedSource::read_loads(size_t items, size_t components)
+{
+    const char* key = targets_actuator() ? "point" : "node";
     const auto loads = m_input["loads"];
     if (!loads || !loads.IsSequence() || loads.size() == 0)
         throw std::runtime_error(
             "Prescribed loads must be a nonempty sequence");
     for (const auto& entry : loads) {
-        const int node = entry["node"].as<int>();
+        const int node = entry[key].as<int>();
         const int step = entry["start_step"].as<int>();
         const auto force = entry["force"].as<std::vector<double>>();
         if (node < 0 || static_cast<size_t>(node) >= items)
-            throw std::runtime_error("Prescribed load node is out of range");
+            throw std::runtime_error(
+                std::string("Prescribed load ") + key + " is out of range");
         if (step < 1)
             throw std::runtime_error(
                 "Prescribed start_step must be positive (one-based)");
@@ -45,33 +112,74 @@ bool PrescribedSource::prepare()
             if (load.node == static_cast<size_t>(node) &&
                 load.start_step == step)
                 throw std::runtime_error(
-                    "Duplicate prescribed node/start_step");
+                    std::string("Duplicate prescribed ") + key + "/start_step");
         m_loads.push_back({step, static_cast<size_t>(node), force});
     }
     std::sort(m_loads.begin(), m_loads.end(), [](const Load& a, const Load& b) {
         return a.start_step < b.start_step;
     });
     m_values.assign(items, std::vector<double>(components));
-    return true;
 }
 
 nlohmann::json PrescribedSource::outputs() const
 {
-    return {{"version", m_version}, {m_field, m_values}};
+    if (!targets_actuator())
+        return {{"version", m_version}, {m_field, m_values}};
+
+    auto positions = m_positions;
+    for (auto& position : positions)
+        for (size_t i = 0; i < position.size(); ++i)
+            position[i] += m_output_time * m_velocity[i];
+    const nlohmann::json actuator{
+        {"label", m_label},
+        {"position_time", m_output_time},
+        {"positions", positions},
+        {"force_time", m_output_time},
+        {"forces", m_values}};
+    return {
+        {"version", m_version},
+        {"units", "SI"},
+        {"frame", "global"},
+        {"actuators", nlohmann::json::array({actuator})}};
 }
 
-void PrescribedSource::calculate_outputs(std::size_t)
+nlohmann::json PrescribedSource::initialization_data() const
+{
+    if (!targets_actuator() || !m_prepared) return nullptr;
+    return outputs();
+}
+
+void PrescribedSource::set_values(int step)
 {
     for (auto& values : m_values) std::fill(values.begin(), values.end(), 0.);
     for (const auto& load : m_loads) {
-        if (load.start_step > m_step + 1) break;
+        if (load.start_step > step) break;
         m_values[load.node] = load.force;
     }
 }
 
+void PrescribedSource::calculate_outputs(std::size_t)
+{
+    if (targets_actuator()) {
+        // State at the end of this step, where the next one starts
+        m_output_time = m_time + m_dt;
+        set_values(m_step + 2);
+    } else {
+        set_values(m_step + 1);
+    }
+}
+
+double PrescribedSource::get_timestep_size() const
+{
+    // An actuator schedule works with any timestep size
+    return targets_actuator() ? std::numeric_limits<double>::max() : m_dt;
+}
+
 void PrescribedSource::set_timestep_size(double dt)
 {
-    if (dt != m_dt)
+    if (targets_actuator())
+        m_dt = dt;
+    else if (dt != m_dt)
         throw std::runtime_error(
             "Prescribed module requires its target timestep");
 }

@@ -25,8 +25,9 @@ struct ModuleAdapterTraits<kynema_sgf::ModuleInterface>
         if (context.stage == PreparationStage::mesh_ready &&
             context.meshes_ready)
             return PreparationStage::exchange_ready;
+        // The initial solution needs the points of coupled actuators
         if (context.stage == PreparationStage::exchange_ready &&
-            context.solution_exchanged) {
+            context.solution_exchanged && !module.needs_coupling_data()) {
             module.prepare();
             return PreparationStage::complete;
         }

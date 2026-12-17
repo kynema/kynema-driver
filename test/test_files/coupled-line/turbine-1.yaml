@@ -1,0 +1,11 @@
+# Points at rest, with a load that changes during the run
+target_sgf: T1
+positions:
+  - [6., 7., 8.]
+  - [6., 8., 8.]
+  - [6., 9., 8.]
+loads:
+  - {point: 0, start_step: 1, force: [4., 0., 1.]}
+  - {point: 1, start_step: 1, force: [8., 0., 2.]}
+  - {point: 2, start_step: 1, force: [4., 0., 1.]}
+  - {point: 1, start_step: 6, force: [12., 0., -2.]}

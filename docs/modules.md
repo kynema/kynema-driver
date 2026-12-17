@@ -47,7 +47,8 @@ mapping form. Module keys may be combined in one input file.
 `additional_picard_iterations` is an optional mapping with keys `sgf`, `ugf`,
 `fmb`, and `prescribed`. Each value is a list of nonnegative counts, one per
 instance in input order (`sgf` has one entry; `prescribed` is indexed by its
-target FMB instance, using zero where no prescribed module exists). Omitted
+target FMB instance, using zero where no prescribed module exists, and does
+not cover prescribed modules for SGF actuators). Omitted
 types default to zero. The former scalar form is no longer accepted.
 After the shared nonlinear iterations, an overset solution exchange occurs if
 any module has corrections. Each selected module then performs its own
@@ -119,6 +120,61 @@ Connectivity and overset exchange skip non-CFD modules. SGF/UGF still run their
 pre-advance preparation when overset is disabled.
 FMB currently runs alongside the other modules but does not yet exchange forces
 or displacements with them.
+
+## JSON connections
+
+`Simulation::connect_modules(source, target, phase)` connects two modules that
+run on the same ranks. A module may have several sources and then gets one
+message from each, so a target must accept messages that cover only part of its
+data. The phase selects when the connection delivers:
+
+| Phase | Data | Delivery |
+| --- | --- | --- |
+| `initialization` | `initialization_data()` | once, during preparation |
+| `timestep` (default) | `outputs()` | after every nonlinear iteration but the last, for the next iteration |
+| `end_of_step` | `outputs()` | before the first timestep, then at the end of every timestep |
+
+Within a phase, connections deliver in the order they were made, and each reads
+`outputs()` just before its delivery. A module that computes its answer in
+`receive_inputs()` can therefore answer within the same exchange: connect SGF to
+a turbine module first and the turbine module to SGF second, and the forces have
+the time of the velocities they come from. `end_of_step` also works with one
+nonlinear iteration. It delivers before `finalize_time_step()`, so that
+checkpoints include the data.
+
+## Coupled SGF actuators
+
+An SGF actuator of type `CoupledLine` sends the fluid velocity at its points and
+applies the forces it receives; the SGF documentation of its inputs describes the
+messages. Each needs a module that gives the positions of its points with the
+initialization data: SGF waits for them, and preparation stops with an error if
+none arrive. Use `end_of_step` connections for the velocities and forces. SGF
+cannot restore its solution yet, so a second nonlinear iteration does not repeat
+the step with new forces.
+
+The `Prescribed` module can supply such an actuator with positions and forces from
+a schedule. Use `target_sgf` with the label of the actuator:
+
+```yaml
+target_sgf: T1
+positions:
+  - [6., 7., 8.]
+  - [6., 9., 8.]
+velocity: [0., 2., 0.]
+loads:
+  - point: 0
+    start_step: 1
+    force: [4., 0., 1.]
+```
+
+`positions` has one entry per actuator point, at time zero, and the optional
+`velocity` moves all of them. `force` is the force of the fluid on the actuator in
+newtons, in the global frame; SGF applies the opposite force to the fluid. Start
+steps and replacement work as for FMB loads below. SGF extrapolates forces in time
+by default, also across a jump in the schedule; set
+`Actuator.load_accuracy = first` in the SGF input to apply them as they are.
+`prescribed_inp` may list several files, each for a different actuator or FMB
+instance. The module runs on the ranks of its target.
 
 ## Prescribed FMB loads
 

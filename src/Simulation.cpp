@@ -51,17 +51,27 @@ void Simulation::connect_modules(
     if (m_initialized || from == m_modules.end() || to == m_modules.end())
         throw std::invalid_argument(
             "Connect registered modules before initialization");
-    auto& connection = phase == ExchangePhase::initialization
-                           ? to->initialization_source
-                           : to->input_source;
-    if (connection)
-        throw std::invalid_argument("Module already has a JSON input source");
+    if (std::any_of(
+            m_connections.begin(), m_connections.end(), [&](const auto& other) {
+                return other.source == &source && other.target == &target &&
+                       other.phase == phase;
+            }))
+        throw std::invalid_argument("Modules are already connected");
     int comparison = MPI_UNEQUAL;
     MPI_Comm_compare(from->comm, to->comm, &comparison);
     if (comparison != MPI_IDENT && comparison != MPI_CONGRUENT)
         throw std::invalid_argument(
             "JSON exchange requires co-located modules");
-    connection = &source;
+    m_connections.push_back({&source, to->instance.get(), phase});
+}
+
+void Simulation::exchange_json(ExchangePhase phase)
+{
+    for (const auto& connection : m_connections) {
+        if (connection.phase != phase) continue;
+        const auto data = connection.source->outputs();
+        if (!data.is_null()) connection.target->receive_inputs(data);
+    }
 }
 
 void Simulation::prepare_modules()
@@ -93,15 +103,14 @@ void Simulation::prepare_modules()
 
         // JSON arrives after prepare() each round. A module that needs it must
         // not report complete: the driver will not call its prepare() again.
-        for (auto& module : m_modules) {
-            if (!module.initialization_source ||
-                module.initialization_data_received)
+        for (auto& connection : m_connections) {
+            if (connection.phase != ExchangePhase::initialization ||
+                connection.delivered)
                 continue;
-            const auto data =
-                module.initialization_source->initialization_data();
+            const auto data = connection.source->initialization_data();
             if (data.is_null()) continue;
-            module->receive_initialization_data(data);
-            module.initialization_data_received = true;
+            connection.target->receive_initialization_data(data);
+            connection.delivered = true;
             stalled = false;
         }
 
@@ -204,6 +213,9 @@ void Simulation::initialize()
         m_fixed_dt = m_fixed_dt && module->is_fixed_timestep_size();
     }
     MPI_Allreduce(MPI_IN_PLACE, &m_fixed_dt, 1, MPI_C_BOOL, MPI_LAND, m_comm);
+
+    // Data of the initial state for the first timestep
+    exchange_json(ExchangePhase::end_of_step);
 
     m_initialized = true;
 }
@@ -366,13 +378,8 @@ void Simulation::run_timesteps(
                     increment_timer);
             }
             // The next nonlinear iteration consumes the outputs from this one.
-            if (inonlin + 1 < static_cast<size_t>(nonlinear_its)) {
-                for (auto& module : m_modules) {
-                    if (!module.input_source) continue;
-                    const auto data = module.input_source->outputs();
-                    if (!data.is_null()) module->receive_inputs(data);
-                }
-            }
+            if (inonlin + 1 < static_cast<size_t>(nonlinear_its))
+                exchange_json(ExchangePhase::timestep);
         }
 
         if (has_picard) {
@@ -385,6 +392,8 @@ void Simulation::run_timesteps(
                 });
             }
         }
+        // Before finalization, so that checkpoints hold the exchanged data
+        exchange_json(ExchangePhase::end_of_step);
         for (auto& module : m_modules)
             module.timed("Post", [&] { module->finalize_time_step(); });
 

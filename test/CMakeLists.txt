@@ -24,6 +24,12 @@ add_test(NAME module-picard
     $<TARGET_FILE:module-picard-test> ${MPIEXEC_POSTFLAGS})
 set_tests_properties(module-picard PROPERTIES LABELS "regression" TIMEOUT 90 RUN_SERIAL TRUE)
 
+add_executable(module-exchange-test test_exchange.cpp)
+target_link_libraries(module-exchange-test PRIVATE ${KYNEMA_DRIVER_LIB_NAME})
+if(KYNEMA_DRIVER_ENABLE_CUDA)
+  set_cuda_build_properties(module-exchange-test)
+endif()
+
 if(KYNEMA_DRIVER_TEST_WITH_FCOMPARE)
   set(FCOMPARE_EXE "${FCOMPARE_EXE}" CACHE STRING "Path to fcompare executable for regression tests")
   if("${KYNEMA_DRIVER_REFERENCE_GOLDS_DIRECTORY}" STREQUAL "")
@@ -51,6 +57,11 @@ endif()
 # Functions for adding tests / Categories of tests
 #=============================================================================
 macro(setup_test)
+    # A macro sets variables of its caller: drop those of an earlier test
+    unset(PLOT_GOLD)
+    unset(PLOT_TEST)
+    unset(SAVE_GOLDS_COMMAND)
+    unset(FCOMPARE_COMMAND)
     set(CURRENT_TEST_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/test_files/${TEST_NAME})
     set(CURRENT_TEST_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_files/${TEST_NAME})
     if(NOT "${TEST_NAME}" MATCHES "^ugf-ugf")
@@ -125,6 +136,27 @@ add_test_r(dam-break-block 289.58)
 add_test_r(abl-bndry-output 284.95)
 add_test_rd(abl-bndry-input abl-bndry-output 122.83)
 add_test_re(stokes-waves-cylinder 781.64)
+endif()
+
+# Modules that exchange JSON. Without SGF, only the mock modules run.
+set(TEST_NAME coupled-line)
+setup_test()
+add_test(NAME module-exchange
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+    $<TARGET_FILE:module-exchange-test> ${MPIEXEC_POSTFLAGS})
+set_tests_properties(module-exchange PROPERTIES
+  WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}" LABELS "regression"
+  TIMEOUT 300 RUN_SERIAL TRUE)
+if(KYNEMA_DRIVER_ENABLE_SGF)
+  add_test_r(coupled-line)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME coupled-line-invalid
+    COMMAND ${Python3_EXECUTABLE} "${CURRENT_TEST_SOURCE_DIR}/check_invalid.py"
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:${KYNEMA_DRIVER_EXE_NAME}> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(coupled-line-invalid PROPERTIES
+    WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}" LABELS "regression"
+    TIMEOUT 600 RUN_SERIAL TRUE)
 endif()
 
 if(KYNEMA_DRIVER_ENABLE_UGF)

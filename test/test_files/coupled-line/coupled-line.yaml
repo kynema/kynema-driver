@@ -1,0 +1,4 @@
+kynema_driver:
+  kynema_sgf_inp: coupled-line.inp
+  prescribed_inp: [turbine-1.yaml, turbine-2.yaml]
+  num_timesteps: 10
