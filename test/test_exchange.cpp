@@ -180,48 +180,83 @@ private:
     std::array<double, 3> m_force{};
 };
 
+// Speeds at the point after every step, and the number of exchanges in a step
+std::vector<double>
+run_two_way(const int nonlinear_its, const int picard_its, const int steps)
+{
+    const double dt = 0.1;
+    driver::Simulation sim(MPI_COMM_WORLD);
+    auto& drag = sim.register_module_no_tioga<DragModule>(MPI_COMM_WORLD, dt);
+    auto& sgf = sim.register_module<driver::KynemaSGF>(
+        MPI_COMM_WORLD, std::vector<std::string>{}, std::vector<std::string>{});
+    sim.set_additional_picard_iterations(sgf, picard_its);
+    sim.connect_modules(drag, sgf, Phase::initialization);
+    for (const auto phase : {Phase::timestep, Phase::end_of_step}) {
+        // Velocities first, so that the answer has their time
+        sim.connect_modules(sgf, drag, phase);
+        sim.connect_modules(drag, sgf, phase);
+    }
+    sim.initialize();
+    sim.run_timesteps(nonlinear_its, steps);
+
+    const auto& samples = drag.samples;
+    require(
+        samples.size() == static_cast<size_t>(steps * nonlinear_its + 1),
+        "Unexpected number of exchanges");
+    std::vector<double> speeds;
+    for (int i = 0; i <= steps; ++i) {
+        const auto& sample = samples[i * nonlinear_its];
+        require(
+            std::abs(sample[1] - i * dt) < 1e-5,
+            "Velocities are not of the end of the step");
+        speeds.push_back(sample[0]);
+    }
+    require(std::abs(speeds[0] - 1.) < 1e-5, "Unexpected initial velocity");
+    // The drag slows down the flow
+    for (int i = 1; i <= steps; ++i)
+        require(
+            speeds[i] < speeds[i - 1] && speeds[i] > 0.,
+            "The drag does not slow down the flow");
+    sim.delete_modules();
+    return speeds;
+}
+
 void test_two_way()
 {
     kynema_sgf::ModuleInterface::initialize_runtime(
         MPI_COMM_WORLD, "two-way.inp");
-    {
-        const int steps = 10;
-        const double dt = 0.1;
-        driver::Simulation sim(MPI_COMM_WORLD);
-        auto& drag =
-            sim.register_module_no_tioga<DragModule>(MPI_COMM_WORLD, dt);
-        auto& sgf = sim.register_module<driver::KynemaSGF>(
-            MPI_COMM_WORLD, std::vector<std::string>{},
-            std::vector<std::string>{});
-        sim.connect_modules(drag, sgf, Phase::initialization);
-        // Velocities first, so that the answer has their time
-        sim.connect_modules(sgf, drag, Phase::end_of_step);
-        sim.connect_modules(drag, sgf, Phase::end_of_step);
-        sim.initialize();
-        sim.run_timesteps(1, steps);
+    const auto speeds = run_two_way(1, 0, 10);
+    // Without pressure and advection, over the first step: force times the
+    // peak of the Gaussian. The pressure takes up part of it.
+    const double peak = 0.17958712212516656 * 0.5 * DragModule::area * 0.1;
+    const double change = speeds[0] - speeds[1];
+    require(
+        change > 0.3 * peak && change < peak,
+        "The drag has an unexpected size");
 
-        const auto& samples = drag.samples;
-        require(samples.size() == steps + 1, "Unexpected number of exchanges");
+    // Repeated iterations converge to one solution
+    const int steps = 3;
+    std::vector<double> last;
+    for (const int its : {1, 2, 3, 4, 8})
+        last.push_back(run_two_way(its, 0, steps).back());
+    std::vector<double> error;
+    for (size_t i = 0; i + 1 < last.size(); ++i)
+        error.push_back(std::abs(last[i] - last.back()));
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if (rank == 0)
+        for (size_t i = 0; i < error.size(); ++i)
+            std::cout << "Error with " << i + 1 << " iterations: " << error[i]
+                      << '\n';
+    require(error[0] > 1e-6, "Iterations do not change the solution");
+    for (size_t i = 1; i < error.size(); ++i)
         require(
-            std::abs(samples[0][0] - 1.) < 1e-5, "Unexpected initial velocity");
-        for (int i = 0; i <= steps; ++i)
-            require(
-                std::abs(samples[i][1] - i * dt) < 1e-5,
-                "Velocities are not of the end of the step");
-        // The drag slows down the flow, and less so as the speed drops
-        for (int i = 1; i <= steps; ++i)
-            require(
-                samples[i][0] < samples[i - 1][0] && samples[i][0] > 0.,
-                "The drag does not slow down the flow");
-        // Without pressure and advection, over the first step: force times the
-        // peak of the Gaussian. The pressure takes up part of it.
-        const double peak = 0.17958712212516656 * 0.5 * DragModule::area * dt;
-        const double change = samples[0][0] - samples[1][0];
-        require(
-            change > 0.3 * peak && change < peak,
-            "The drag has an unexpected size");
-        sim.delete_modules();
-    }
+            error[i] < 0.5 * error[i - 1] + 1e-9, "Iterations do not converge");
+
+    // Corrections change the solution too
+    require(
+        std::abs(run_two_way(1, 2, steps).back() - last[0]) > 1e-9,
+        "Additional Picard iterations do nothing");
     kynema_sgf::ModuleInterface::finalize_runtime();
 }
 #endif

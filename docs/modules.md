@@ -12,8 +12,10 @@ unchanged. Preparation ends when all ranks report completion, or fails if no
 module or exchange makes progress. The driver still coordinates the CFD mesh
 and overset exchange dependencies across ranks.
 Every module implements `reset_states()`, called before advancing subsequent
-nonlinear iterations. SGF and UGF currently keep their existing state handling
-and implement this hook as a no-op.
+nonlinear iterations. SGF and UGF implement this hook as a no-op. SGF saves no
+state: every iteration advances from its old state, which stays available until
+the next timestep starts, and the latest solution is the estimate of the new
+state.
 Driver module adapters live in `src/modules/`. SGF owns its Tioga bridge in
 `src/overset/SGFTiogaIface.H`. Standalone SGF leaves this bridge off by default.
 The driver requests SGF's `Tioga` package component when SGF is enabled.
@@ -54,9 +56,10 @@ After the shared nonlinear iterations, an overset solution exchange occurs if
 any module has corrections. Each selected module then performs its own
 corrections without further JSON or overset exchange. FMB resets and advances
 once per correction, then refreshes its outputs. UGF calls each realm's
-`nonlinear_iterations(count)` once. The existing SGF and prescribed correction
-hooks remain no-ops; SGF must expose state restoration before it can support
-corrections. Finalization still occurs once per timestep.
+`nonlinear_iterations(count)` once. SGF repeats its timestep `count` times, as
+in the shared nonlinear iterations (Godunov scheme only; with a prescribed
+velocity it does nothing). The prescribed correction hook is a no-op.
+Finalization still occurs once per timestep.
 
 Run with MPI, optionally specifying the number of ranks for each module type:
 
@@ -148,9 +151,10 @@ An SGF actuator of type `CoupledLine` sends the fluid velocity at its points and
 applies the forces it receives; the SGF documentation of its inputs describes the
 messages. Each needs a module that gives the positions of its points with the
 initialization data: SGF waits for them, and preparation stops with an error if
-none arrive. Use `end_of_step` connections for the velocities and forces. SGF
-cannot restore its solution yet, so a second nonlinear iteration does not repeat
-the step with new forces.
+none arrive. Use `end_of_step` connections for the velocities and forces. To
+iterate within the timestep, add `timestep` connections in both directions and use
+several nonlinear iterations: SGF then repeats the step with the mean of the
+forces at both ends of it, in place of the forces it predicted.
 
 The `Prescribed` module can supply such an actuator with positions and forces from
 a schedule. Use `target_sgf` with the label of the actuator:
@@ -174,7 +178,8 @@ steps and replacement work as for FMB loads below. SGF extrapolates forces in ti
 by default, also across a jump in the schedule; set
 `Actuator.load_accuracy = first` in the SGF input to apply them as they are.
 `prescribed_inp` may list several files, each for a different actuator or FMB
-instance. The module runs on the ranks of its target.
+instance. The module runs on the ranks of its target. It sends its forces at the
+end of every timestep only, so nonlinear iterations do not change them.
 
 ## Prescribed FMB loads
 
