@@ -120,6 +120,25 @@ function(add_test_rd TEST_NAME TEST_DEPENDENCY)
     set_tests_properties(${TEST_DEPENDENCY} PROPERTIES FIXTURES_SETUP fixture_${TEST_DEPENDENCY})
 endfunction(add_test_rd)
 
+# Regression test with reference results in test/reference/TEST_NAME
+# Usage: add_test_ref(TEST_NAME [options of check_reference.py])
+function(add_test_ref TEST_NAME)
+    setup_test()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME ${TEST_NAME}
+      COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/check_reference.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/reference/${TEST_NAME}" ${ARGN} --
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${TEST_NP} ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:${KYNEMA_DRIVER_EXE_NAME}> ${MPIEXEC_POSTFLAGS}
+        ${TEST_NAME}.yaml)
+    set_tests_properties(${TEST_NAME} PROPERTIES
+                         TIMEOUT 600
+                         PROCESSORS ${TEST_NP}
+                         WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+                         LABELS "regression")
+endfunction(add_test_ref)
+
 #=============================================================================
 # Regression tests
 #=============================================================================
@@ -148,7 +167,10 @@ set_tests_properties(module-exchange PROPERTIES
   WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}" LABELS "regression"
   TIMEOUT 300 RUN_SERIAL TRUE)
 if(KYNEMA_DRIVER_ENABLE_SGF)
-  add_test_r(coupled-line)
+  add_test_ref(coupled-line)
+  add_test_ref(coupled-line-series)
+  file(COPY "${CURRENT_TEST_SOURCE_DIR}/coupled-line.inp"
+       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/test_files/coupled-line-series/")
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME coupled-line-invalid
     COMMAND ${Python3_EXECUTABLE} "${CURRENT_TEST_SOURCE_DIR}/check_invalid.py"
@@ -236,14 +258,16 @@ if(KYNEMA_DRIVER_ENABLE_FMB)
   setup_test()
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME fmb-6dof-modular
-    COMMAND ${Python3_EXECUTABLE} "${CURRENT_TEST_SOURCE_DIR}/check_regression.py"
-      reference.csv fmb-response.csv
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_reference.py"
+      "${CMAKE_CURRENT_SOURCE_DIR}/reference/fmb-6dof-modular"
+      --rtol 0 --atol 1e-10 --
       ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
       $<TARGET_FILE:${KYNEMA_DRIVER_EXE_NAME}> ${MPIEXEC_POSTFLAGS}
       --fmb 1 driver-regression.yaml)
   add_test(NAME fmb-6dof-modular-picard
-    COMMAND ${Python3_EXECUTABLE} "${CURRENT_TEST_SOURCE_DIR}/check_regression.py"
-      reference.csv fmb-response.csv
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_reference.py"
+      "${CMAKE_CURRENT_SOURCE_DIR}/reference/fmb-6dof-modular"
+      --rtol 0 --atol 1e-10 --
       ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
       $<TARGET_FILE:${KYNEMA_DRIVER_EXE_NAME}> ${MPIEXEC_POSTFLAGS}
       --fmb 2 driver-regression-picard.yaml)

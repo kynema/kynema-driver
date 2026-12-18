@@ -13,6 +13,12 @@ def main():
         "positions": [[6.0, 7.0, 8.0], [6.0, 8.0, 8.0], [6.0, 9.0, 8.0]],
         "loads": [load],
     }
+    series = {
+        "times": [0.0, 0.1],
+        "positions": [good["positions"]] * 2,
+        "forces": [[[1.0, 0.0, 0.0]] * 3] * 2,
+    }
+    replay = {"target_sgf": "T1", "series": "series.json"}
     both = [good, dict(good, target_sgf="T2", positions=good["positions"][:2])]
     cases = [
         ([good], "Module preparation stalled; waiting for Kynema-SGF"),
@@ -29,11 +35,16 @@ def main():
             [dict(good, positions=[[6.0, 7.0, 15.0]] * 3)],
             "outside of its bounding box",
         ),
+        ([dict(good, series="series.json")], "series replaces positions"),
+        ([replay], "one position and force per", dict(series, forces=[[]] * 2)),
+        ([replay], "times must be finite and increase", dict(series, times=[0.1, 0.1])),
+        ([replay], "has no entry at time", dict(series, times=[0.05, 0.1])),
     ]
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         (work / "sgf.inp").write_text(sgf)
-        for inputs, message in cases:
+        for inputs, message, *data in cases:
+            (work / "series.json").write_text(json.dumps(data[0] if data else series))
             files = [f"prescribed-{i}.yaml" for i in range(len(inputs))]
             for name, data in zip(files, inputs):
                 (work / name).write_text(json.dumps(data))

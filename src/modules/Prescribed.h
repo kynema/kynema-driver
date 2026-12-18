@@ -19,7 +19,9 @@ namespace driver {
 class PrescribedSource
 {
 public:
-    explicit PrescribedSource(const YAML::Node& input);
+    //! writes_output: whether this rank writes the output file, if any
+    explicit PrescribedSource(
+        const YAML::Node& input, bool writes_output = true);
     int time_index() const { return m_step; }
     std::string identifier() const { return m_name; }
     nlohmann::json outputs() const;
@@ -31,7 +33,8 @@ public:
     {
         m_initialization = data;
     }
-    void receive_inputs(const nlohmann::json&) {}
+    //! Appends the fluid state at the points of the actuator to the output
+    void receive_inputs(const nlohmann::json& data);
     double get_time() const { return m_time; }
     double get_timestep_size() const;
     void set_timestep_size(double dt);
@@ -86,6 +89,9 @@ private:
     //! Time of the current outputs
     double m_output_time{0.};
     bool m_prepared{false};
+    //! File for the data that the actuator sends; empty for none
+    std::string m_output;
+    bool m_writes_output{true};
 };
 
 template <>

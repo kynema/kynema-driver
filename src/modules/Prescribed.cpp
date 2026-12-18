@@ -2,17 +2,55 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 
 namespace driver {
 
-PrescribedSource::PrescribedSource(const YAML::Node& input) : m_input(input)
+PrescribedSource::PrescribedSource(const YAML::Node& input, bool writes_output)
+    : m_input(input), m_writes_output(writes_output)
 {
     if (input["target_sgf"]) {
         m_label = input["target_sgf"].as<std::string>();
         if (m_label.empty())
             throw std::runtime_error("Prescribed target_sgf is empty");
+    }
+    if (input["output"]) {
+        if (!targets_actuator())
+            throw std::runtime_error("Prescribed output requires target_sgf");
+        m_output = input["output"].as<std::string>();
+        if (m_output.empty())
+            throw std::runtime_error("Prescribed output is empty");
+    }
+}
+
+void PrescribedSource::receive_inputs(const nlohmann::json& data)
+{
+    if (m_output.empty() || !m_writes_output || !data.contains("actuators"))
+        return;
+    for (const auto& actuator : data.at("actuators")) {
+        if (actuator.at("label") != m_label) continue;
+        const auto time = actuator.at("time").get<double>();
+        const auto& positions = actuator.at("positions");
+        const auto& velocities = actuator.at("velocities");
+        const auto& densities = actuator.at("densities");
+        std::ofstream file(m_output, std::ios::app);
+        for (size_t i = 0; i < positions.size(); ++i) {
+            char row[256];
+            std::snprintf(
+                row, sizeof(row),
+                "%.12e,%zu,%.12e,%.12e,%.12e,%.12e,%.12e,%.12e,%.12e\n", time,
+                i, positions[i][0].get<double>(), positions[i][1].get<double>(),
+                positions[i][2].get<double>(), velocities[i][0].get<double>(),
+                velocities[i][1].get<double>(), velocities[i][2].get<double>(),
+                densities[i].get<double>());
+            file << row;
+        }
+        if (!file)
+            throw std::runtime_error(
+                "Prescribed cannot write its output: " + m_output);
     }
 }
 
@@ -30,6 +68,13 @@ bool PrescribedSource::prepare()
         read_actuator_target();
     else
         read_target();
+    if (!m_output.empty() && m_writes_output) {
+        std::ofstream file(m_output);
+        file << "time,point,x,y,z,velocity_x,velocity_y,velocity_z,density\n";
+        if (!file)
+            throw std::runtime_error(
+                "Prescribed cannot write its output: " + m_output);
+    }
     m_prepared = true;
     return true;
 }

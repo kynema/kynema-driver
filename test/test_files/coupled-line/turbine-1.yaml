@@ -9,3 +9,4 @@ loads:
   - {point: 1, start_step: 1, force: [8., 0., 2.]}
   - {point: 2, start_step: 1, force: [4., 0., 1.]}
   - {point: 1, start_step: 6, force: [12., 0., -2.]}
+output: T1.csv

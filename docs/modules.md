@@ -196,6 +196,11 @@ one at its time, and the positions are sent one step ahead, so that SGF has
 them at both ends of its next step. `test/replay` uses this to repeat a
 standalone SGF turbine run with the driver.
 
+With `output: <file>`, the module writes the fluid state that the actuator
+samples at its points to a CSV file, at the start and after every step: `time`,
+`point`, the position, the velocity and the density. The regression tests
+compare these files with the reference results in `test/reference`.
+
 ## Prescribed FMB loads
 
 The driver-owned `Prescribed` module supplies six-component nodal forces
@@ -238,7 +243,7 @@ the instance's rank zero. The driver selects that rank and passes FMB a
 plain output flag. Give separate output paths to separate FMB instances.
 
 The `fmb-6dof-modular` regressions launch `kynema_driver` using these YAML inputs
-and compare all output rows with `reference.csv` at absolute tolerance `1e-10`.
+and compare all output rows with `test/reference/fmb-6dof-modular/fmb-response.csv` at absolute tolerance `1e-10`.
 The saved reference was generated from the original standalone FMB sequence
 (predict/advance, apply loads/reset/advance, output/finalize), for 40 steps of
 0.125 seconds, applying 50 N vertically to the mass starting at step 22.

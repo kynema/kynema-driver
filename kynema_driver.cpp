@@ -387,9 +387,14 @@ int run(int argc, char** argv, int size, int rank)
             sim.set_additional_picard_iterations(module, sgf_picard[0]);
             for (const auto& input : sgf_prescribed_inputs) {
                 using Phase = driver::Simulation::ExchangePhase;
+                int comm_rank = 0;
+                MPI_Comm_rank(sgf_comm, &comm_rank);
                 auto& source = sim.register_module_no_tioga<driver::Prescribed>(
-                    sgf_comm, input);
+                    sgf_comm, input, comm_rank == 0);
                 sim.connect_modules(module, source, Phase::initialization);
+                // What the actuator samples at the end of a step, for output
+                if (input["output"])
+                    sim.connect_modules(module, source, Phase::end_of_step);
                 sim.connect_modules(source, module, Phase::initialization);
                 sim.connect_modules(source, module, Phase::end_of_step);
             }
