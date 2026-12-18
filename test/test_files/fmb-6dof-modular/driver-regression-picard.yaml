@@ -1,0 +1,8 @@
+kynema_driver:
+  kynema_fmb_inp: fmb-6dof-modular.yaml
+  prescribed_inp: prescribed.yaml
+  num_timesteps: 40
+  nonlinear_iterations: 3
+  additional_picard_iterations:
+    fmb: [1]
+    prescribed: [1]

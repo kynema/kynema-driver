@@ -15,6 +15,9 @@ option(KYNEMA_DRIVER_ENABLE_CUDA "Enable CUDA" OFF)
 option(KYNEMA_DRIVER_ENABLE_CUDA_RDC "Enable CUDA relocatable device code" OFF)
 option(KYNEMA_DRIVER_ENABLE_ROCM "Enable HIP" OFF)
 option(KYNEMA_DRIVER_ENABLE_UMPIRE "Enable Umpire GPU memory pools" OFF)
+option(KYNEMA_DRIVER_ENABLE_SGF "Enable Kynema-SGF module" ON)
+option(KYNEMA_DRIVER_ENABLE_UGF "Enable Kynema-UGF module" ON)
+option(KYNEMA_DRIVER_ENABLE_FMB "Enable Kynema-FMB module" OFF)
 
 if(KYNEMA_DRIVER_ENABLE_CUDA)
   enable_language(CUDA)
@@ -37,18 +40,30 @@ if (KYNEMA_DRIVER_ENABLE_UMPIRE)
 endif()
 
 set(CMAKE_PREFIX_PATH ${Kynema-UGF_DIR} ${Trilinos_DIR} ${Kynema-SGF_DIR}
-                      ${OpenFAST_DIR} ${TIOGA_DIR}
+                      ${OpenFAST_DIR} ${TIOGA_DIR} ${KynemaFMB_DIR}
                       ${YAML-CPP_DIR} ${CMAKE_PREFIX_PATH})
 
-find_package(Kynema-UGF REQUIRED)
-find_package(Trilinos REQUIRED)
-find_package(Kynema-SGF REQUIRED)
-if(KYNEMA_UGF_USES_OPENFAST)
-  enable_language(Fortran)
-  find_package(OpenFAST REQUIRED)
+if(KYNEMA_DRIVER_ENABLE_UGF)
+  find_package(Kynema-UGF REQUIRED)
+  find_package(Trilinos REQUIRED)
+  if(KYNEMA_UGF_USES_OPENFAST)
+    enable_language(Fortran)
+    find_package(OpenFAST REQUIRED)
+  endif()
+endif()
+if(KYNEMA_DRIVER_ENABLE_SGF)
+  find_package(Kynema-SGF REQUIRED COMPONENTS Tioga)
+  if(NOT Kynema-SGF_Tioga_FOUND)
+    message(FATAL_ERROR
+      "Rebuild Kynema-SGF with -DKYNEMA_SGF_ENABLE_TIOGA=ON and -DKYNEMA_SGF_ENABLE_MPI=ON.")
+  endif()
+endif()
+if(KYNEMA_DRIVER_ENABLE_FMB)
+  find_package(KynemaFMB REQUIRED)
 endif()
 find_package(TIOGA REQUIRED)
 find_package(YAML-CPP 0.6.2 REQUIRED)
+find_package(nlohmann_json 3.11 CONFIG REQUIRED)
 find_package(MPI REQUIRED)
 
 # General information about machine, compiler, and build type

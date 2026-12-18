@@ -1,0 +1,3 @@
+target_sgf: T2
+series: T2-series.json
+output: T2.csv

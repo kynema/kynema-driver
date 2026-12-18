@@ -1,27 +1,52 @@
 target_sources(${KYNEMA_DRIVER_LIB_NAME} PRIVATE
-  SGFTiogaIface.cpp
-  SGFTiogaIface.h
-  KynemaSGF.cpp
-  KynemaSGF.h
-  KynemaSolver.h
-  KynemaSolver.cpp
+  Module.h
+  modules/ModuleAdapter.h
+  modules/CfdModuleAdapter.h
+  modules/Prescribed.h
+  modules/Prescribed.cpp
   MPIUtilities.h
-  KynemaUGF.cpp
-  KynemaUGF.h
-  OversetSimulation.cpp
-  OversetSimulation.h
+  Simulation.cpp
+  Simulation.h
   ParallelPrinter.h
   MemoryUsage.h
   MemoryUsage.cpp)
 
-target_include_directories(${KYNEMA_DRIVER_LIB_NAME} PUBLIC
-  ${CMAKE_CURRENT_SOURCE_DIR})
+if(KYNEMA_DRIVER_ENABLE_FMB)
+  target_sources(${KYNEMA_DRIVER_LIB_NAME} PRIVATE
+    modules/KynemaFMB.h)
+  target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC KynemaFMB::kynema_fmb_library)
+  target_compile_definitions(${KYNEMA_DRIVER_LIB_NAME} PUBLIC KYNEMA_DRIVER_ENABLE_FMB)
+endif()
+if(KYNEMA_DRIVER_ENABLE_SGF)
+  target_sources(${KYNEMA_DRIVER_LIB_NAME} PRIVATE modules/KynemaSGF.h)
+  target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC Kynema-SGF::kynema_sgf_api Kynema-SGF::buildInfokynema_sgf_obj AMReX::amrex)
+  target_compile_definitions(${KYNEMA_DRIVER_LIB_NAME} PUBLIC KYNEMA_DRIVER_ENABLE_SGF)
+  # Kynema-SGF classes register themselves with factories at startup. Nothing
+  # refers to many of them by name, so the linker drops them from a static
+  # library. Link the installed objects in that case. --whole-archive is not an
+  # option because Kokkos' nvcc_wrapper moves linker flags away from libraries.
+  get_target_property(KYNEMA_SGF_API_TYPE Kynema-SGF::kynema_sgf_api TYPE)
+  if(KYNEMA_SGF_API_TYPE STREQUAL "STATIC_LIBRARY")
+    get_target_property(KYNEMA_SGF_OBJ_TYPE Kynema-SGF::kynema_sgf_obj TYPE)
+    if(KYNEMA_SGF_OBJ_TYPE STREQUAL "OBJECT_LIBRARY")
+      target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC
+        $<TARGET_OBJECTS:Kynema-SGF::kynema_sgf_obj>)
+    else()
+      message(WARNING
+        "This static Kynema-SGF does not install its objects, so Kynema-SGF cases will fail at startup. Update and reinstall Kynema-SGF.")
+    endif()
+  endif()
+endif()
+if(KYNEMA_DRIVER_ENABLE_UGF)
+  target_sources(${KYNEMA_DRIVER_LIB_NAME} PRIVATE modules/KynemaUGF.cpp modules/KynemaUGF.h)
+  target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC Kynema-UGF::kynema_ugf_lib)
+  target_compile_definitions(${KYNEMA_DRIVER_LIB_NAME} PUBLIC KYNEMA_DRIVER_ENABLE_UGF)
+endif()
 
-target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC
-  Kynema-SGF::kynema_sgf_api
-  Kynema-SGF::buildInfokynema_sgf_obj
-  AMReX::amrex
-  Kynema-UGF::kynema_ugf_lib)
+target_include_directories(${KYNEMA_DRIVER_LIB_NAME} PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(${KYNEMA_DRIVER_LIB_NAME} PUBLIC yaml-cpp tioga nlohmann_json::nlohmann_json)
 
 # Kynema-SGF classes register themselves with factories at startup. Nothing
 # refers to many of them by name, so the linker drops them from a static

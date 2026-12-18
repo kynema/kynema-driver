@@ -1,0 +1,10 @@
+# Moving points
+target_sgf: T2
+positions:
+  - [11., 6., 8.]
+  - [11., 6.5, 8.]
+velocity: [0., 2., 0.]
+loads:
+  - {point: 0, start_step: 1, force: [3., 1., 0.]}
+  - {point: 1, start_step: 3, force: [3., 1., 0.]}
+output: T2.csv

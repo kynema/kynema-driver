@@ -1,0 +1,46 @@
+time.stop_time               =   -1
+time.max_step                =   -1
+time.fixed_dt                =   0.1
+time.cfl                     =   0.95
+time.plot_interval           =   -1
+time.checkpoint_interval     =   -1
+incflo.do_initial_proj       =   1
+incflo.initial_iterations    =   2
+
+io.outputs = actuator_src_term
+
+incflo.use_godunov = 1
+incflo.godunov_type = "weno_z"
+incflo.density = 1.0
+incflo.velocity = 1.0 0.0 0.0
+incflo.physics = FreeStream Actuator
+transport.viscosity = 1.0e-5
+turbulence.model = Laminar
+ICNS.source_terms = ActuatorForcing
+
+Actuator.labels = T1
+Actuator.type = CoupledLine
+Actuator.CoupledLine.epsilon = 1.0
+Actuator.CoupledLine.density = 1.0
+Actuator.CoupledLine.num_points = 1
+Actuator.CoupledLine.bounding_box_lo = 2.0 2.0 2.0
+Actuator.CoupledLine.bounding_box_hi = 14.0 14.0 14.0
+Actuator.CoupledLine.output_interval = 100
+
+amr.n_cell = 32 32 32
+amr.max_level = 0
+amr.max_grid_size = 16
+geometry.prob_lo = 0.0 0.0 0.0
+geometry.prob_hi = 16.0 16.0 16.0
+geometry.is_periodic = 0 1 1
+xlo.type = "mass_inflow"
+xlo.density = 1.0
+xlo.velocity = 1.0 0.0 0.0
+xhi.type = "pressure_outflow"
+
+incflo.verbose = 0
+nodal_proj.mg_rtol = 1.0e-12
+nodal_proj.mg_atol = 1.0e-12
+mac_proj.mg_rtol = 1.0e-12
+mac_proj.mg_atol = 1.0e-12
+amrex.the_arena_init_size = 0
