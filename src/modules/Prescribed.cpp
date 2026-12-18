@@ -61,6 +61,15 @@ void PrescribedSource::read_actuator_target()
         throw std::runtime_error(
             "Prescribed target_sgf is not a coupled actuator: " + m_label);
 
+    if (m_input["series"]) {
+        if (m_input["positions"] || m_input["velocity"] || m_input["loads"])
+            throw std::runtime_error(
+                "A prescribed series replaces positions, velocity and loads");
+        read_series(target->at("num_points").get<size_t>());
+        m_output_time = m_time;
+        series_entry(m_time);
+        return;
+    }
     const auto positions = m_input["positions"];
     if (!positions || !positions.IsSequence() ||
         positions.size() != target->at("num_points").get<size_t>())
@@ -83,6 +92,47 @@ void PrescribedSource::read_actuator_target()
     // The initial state, with the loads of the first step
     m_output_time = m_time;
     set_values(m_step + 1);
+}
+
+void PrescribedSource::read_series(size_t points)
+{
+    using List = std::vector<std::vector<std::array<double, 3>>>;
+    const auto series = YAML::LoadFile(m_input["series"].as<std::string>());
+    m_series_times = series["times"].as<std::vector<double>>();
+    m_series_positions = series["positions"].as<List>();
+    m_series_forces = series["forces"].as<List>();
+    const auto entries = m_series_times.size();
+    if (entries == 0 || m_series_positions.size() != entries ||
+        m_series_forces.size() != entries)
+        throw std::runtime_error(
+            "A prescribed series needs as many positions and forces as times");
+    for (size_t i = 0; i < entries; ++i) {
+        if (!std::isfinite(m_series_times[i]) ||
+            (i > 0 && m_series_times[i] <= m_series_times[i - 1]))
+            throw std::runtime_error(
+                "Prescribed series times must be finite and increase");
+        for (const auto* list : {&m_series_positions[i], &m_series_forces[i]}) {
+            if (list->size() != points)
+                throw std::runtime_error(
+                    "A prescribed series needs one position and force per "
+                    "actuator point");
+            for (const auto& vector : *list)
+                for (double value : vector)
+                    if (!std::isfinite(value))
+                        throw std::runtime_error(
+                            "Prescribed series values must be finite");
+        }
+    }
+}
+
+size_t PrescribedSource::series_entry(double time) const
+{
+    const double tolerance = 1e-6 * m_dt;
+    for (size_t i = 0; i < m_series_times.size(); ++i)
+        if (std::abs(m_series_times[i] - time) <= tolerance) return i;
+    throw std::runtime_error(
+        "The prescribed series of " + m_label + " has no entry at time " +
+        std::to_string(time));
 }
 
 void PrescribedSource::read_loads(size_t items, size_t components)
@@ -125,17 +175,32 @@ nlohmann::json PrescribedSource::outputs() const
 {
     if (!targets_actuator())
         return {{"version", m_version}, {m_field, m_values}};
+    return actuator_message(true);
+}
 
-    auto positions = m_positions;
-    for (auto& position : positions)
-        for (size_t i = 0; i < position.size(); ++i)
-            position[i] += m_output_time * m_velocity[i];
-    const nlohmann::json actuator{
-        {"label", m_label},
-        {"position_time", m_output_time},
-        {"positions", positions},
-        {"force_time", m_output_time},
-        {"forces", m_values}};
+nlohmann::json PrescribedSource::actuator_message(bool lead) const
+{
+    nlohmann::json actuator{{"label", m_label}};
+    if (m_series_times.empty()) {
+        auto positions = m_positions;
+        for (auto& position : positions)
+            for (size_t i = 0; i < position.size(); ++i)
+                position[i] += m_output_time * m_velocity[i];
+        actuator["position_time"] = m_output_time;
+        actuator["positions"] = positions;
+        actuator["force_time"] = m_output_time;
+        actuator["forces"] = m_values;
+    } else {
+        // Positions one step ahead, where the series has them, so that the
+        // target has the positions at both ends of its next step
+        const auto now = series_entry(m_output_time);
+        const auto ahead =
+            lead ? std::min(now + 1, m_series_times.size() - 1) : now;
+        actuator["position_time"] = m_series_times[ahead];
+        actuator["positions"] = m_series_positions[ahead];
+        actuator["force_time"] = m_series_times[now];
+        actuator["forces"] = m_series_forces[now];
+    }
     return {
         {"version", m_version},
         {"units", "SI"},
@@ -146,7 +211,7 @@ nlohmann::json PrescribedSource::outputs() const
 nlohmann::json PrescribedSource::initialization_data() const
 {
     if (!targets_actuator() || !m_prepared) return nullptr;
-    return outputs();
+    return actuator_message(false);
 }
 
 void PrescribedSource::set_values(int step)
@@ -163,7 +228,7 @@ void PrescribedSource::calculate_outputs(std::size_t)
     if (targets_actuator()) {
         // State at the end of this step, where the next one starts
         m_output_time = m_time + m_dt;
-        set_values(m_step + 2);
+        if (m_series_times.empty()) set_values(m_step + 2);
     } else {
         set_values(m_step + 1);
     }

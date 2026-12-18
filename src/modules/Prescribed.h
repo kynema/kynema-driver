@@ -13,7 +13,9 @@ namespace driver {
 //! Forces from a schedule, for a module that describes itself with
 //! initialization JSON. The target is the nodes of a structure (target_fmb) or
 //! the points of a coupled SGF actuator (target_sgf: label). For an actuator,
-//! the positions are prescribed too, and the messages carry their time.
+//! the positions are prescribed too, and the messages carry their time. They
+//! come from a schedule of loads on points that move with one velocity, or from
+//! a series: a file with the positions and forces at the time of every step.
 class PrescribedSource
 {
 public:
@@ -53,6 +55,10 @@ private:
     bool targets_actuator() const { return !m_label.empty(); }
     void read_target();
     void read_actuator_target();
+    void read_series(size_t points);
+    //! Entry of the series at a time
+    size_t series_entry(double time) const;
+    nlohmann::json actuator_message(bool lead) const;
     void read_loads(size_t items, size_t components);
     //! Loads that act in a step (one-based)
     void set_values(int step);
@@ -73,6 +79,10 @@ private:
     //! Positions at time zero and the velocity of all points
     std::vector<std::array<double, 3>> m_positions;
     std::array<double, 3> m_velocity{};
+    //! Series: the state at each of these times
+    std::vector<double> m_series_times;
+    std::vector<std::vector<std::array<double, 3>>> m_series_positions;
+    std::vector<std::vector<std::array<double, 3>>> m_series_forces;
     //! Time of the current outputs
     double m_output_time{0.};
     bool m_prepared{false};

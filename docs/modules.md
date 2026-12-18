@@ -181,6 +181,21 @@ by default, also across a jump in the schedule; set
 instance. The module runs on the ranks of its target. It sends its forces at the
 end of every timestep only, so nonlinear iterations do not change them.
 
+Instead of `positions`, `velocity` and `loads`, a `series` file can give the
+state at the time of every step:
+
+```yaml
+target_sgf: T0
+series: T0-series.json
+```
+
+The file (JSON or YAML) has `times`, and `positions` and `forces` with one
+entry per time, each with one vector per actuator point. The times have to
+include the start time and the end of every step. The force of an entry is the
+one at its time, and the positions are sent one step ahead, so that SGF has
+them at both ends of its next step. `test/replay` uses this to repeat a
+standalone SGF turbine run with the driver.
+
 ## Prescribed FMB loads
 
 The driver-owned `Prescribed` module supplies six-component nodal forces
